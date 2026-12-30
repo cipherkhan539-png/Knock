@@ -1,0 +1,67 @@
+name: knock-v4-render
+on: [push, workflow_dispatch]
+permissions: {contents: write}
+jobs:
+  chunk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        include:
+          - {i: 0, s: 0, e: 225}
+          - {i: 1, s: 226, e: 451}
+          - {i: 2, s: 452, e: 677}
+          - {i: 3, s: 678, e: 903}
+          - {i: 4, s: 904, e: 1129}
+          - {i: 5, s: 1130, e: 1355}
+          - {i: 6, s: 1356, e: 1581}
+          - {i: 7, s: 1582, e: 1807}
+          - {i: 8, s: 1808, e: 2033}
+          - {i: 9, s: 2034, e: 2259}
+          - {i: 10, s: 2260, e: 2485}
+          - {i: 11, s: 2486, e: 2711}
+          - {i: 12, s: 2712, e: 2937}
+          - {i: 13, s: 2938, e: 3163}
+          - {i: 14, s: 3164, e: 3389}
+          - {i: 15, s: 3390, e: 3615}
+          - {i: 16, s: 3616, e: 3841}
+          - {i: 17, s: 3842, e: 4067}
+          - {i: 18, s: 4068, e: 4293}
+          - {i: 19, s: 4294, e: 4508}
+    steps:
+      - uses: actions/checkout@v4
+      - run: unzip -o knock-v4-render.zip
+      - uses: actions/setup-node@v4
+        with: {node-version: 22}
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg libnss3 libgbm1 libasound2t64 fontconfig fonts-liberation || sudo apt-get install -y -qq ffmpeg libnss3 libgbm1 libasound2 fontconfig
+      - working-directory: animated-shorts-kit/code
+        run: npm install --no-audit --no-fund
+      - working-directory: animated-shorts-kit/code
+        env: {VIDEO: 11_2amknock}
+        run: |
+          mkdir -p out
+          npx remotion render src/index.ts Video out/chunk-${{ matrix.i }}.mp4 --frames=${{ matrix.s }}-${{ matrix.e }} --concurrency=2 --gl=swangle --codec=h264 --crf=18 --image-format=jpeg --jpeg-quality=92 --timeout=240000 --log=error
+          ffprobe -v error -show_entries stream=width,height,nb_frames -of csv=p=0 out/chunk-${{ matrix.i }}.mp4
+      - uses: actions/upload-artifact@v4
+        with: {name: 'chunk-${{ matrix.i }}', path: 'animated-shorts-kit/code/out/chunk-${{ matrix.i }}.mp4', retention-days: 7}
+  stitch:
+    needs: chunk
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {pattern: chunk-*, path: chunks, merge-multiple: true}
+      - env: {GH_TOKEN: "${{ github.token }}"}
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          for i in $(seq 0 19); do echo "file '$PWD/chunks/chunk-$i.mp4'"; done > concat.txt
+          ffmpeg -y -v error -f concat -safe 0 -i concat.txt -c copy knock-HD-v4.mp4
+          ffprobe -v error -show_entries stream=width,height,codec_type,r_frame_rate,nb_frames -show_entries format=duration,size -of default=noprint_wrappers=1 knock-HD-v4.mp4
+          gh release create "knock-v4-${{ github.run_number }}" knock-HD-v4.mp4 --title "The 2 AM Knock HD v3 A-E all fixes, voice speed unchanged" --notes "1080x1920 captions off, voice unchanged 149.786s"
+      - uses: actions/upload-artifact@v4
+        with: {name: final-HD, path: knock-HD-v4.mp4, retention-days: 7}
